@@ -480,7 +480,12 @@ function Mini.notes(home)
     local page
     local function load()
         local j = busy(_("Loading notes…"), function()
-            return getJSON(url .. "/api/v1/memos?pageSize=30", headers)
+            -- Memos 26.10+ serves /api/memos; older servers only /api/v1/memos
+            local d = getJSON(url .. "/api/memos?pageSize=30", headers)
+            if not (type(d) == "table" and d.memos) then
+                d = getJSON(url .. "/api/v1/memos?pageSize=30", headers)
+            end
+            return d
         end)
         return j and j.memos or nil
     end
@@ -497,10 +502,15 @@ function Mini.notes(home)
                     local body = JSON.encode({ content = text, visibility = "PRIVATE" })
                     local h = { ["Authorization"] = headers.Authorization, ["Content-Type"] = "application/json",
                         ["Content-Length"] = tostring(#body) }
-                    local okp, code = pcall(function()
-                        return socket.skip(1, http.request{ url = url .. "/api/v1/memos", method = "POST", headers = h,
-                            source = ltn12.source.string(body), sink = ltn12.sink.null() })
-                    end)
+                    local function post(path)
+                        local okp, code = pcall(function()
+                            return socket.skip(1, http.request{ url = url .. path, method = "POST", headers = h,
+                                source = ltn12.source.string(body), sink = ltn12.sink.null() })
+                        end)
+                        return okp, code
+                    end
+                    local okp, code = post("/api/memos")
+                    if okp and (code == 404 or code == 405) then okp, code = post("/api/v1/memos") end
                     if okp and code == 200 then
                         UIManager:show(InfoMessage:new{ text = _("Saved to Memos."), timeout = 2 })
                         if page then UIManager:close(page) end
